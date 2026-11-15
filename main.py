@@ -7,7 +7,6 @@ cursor=connect.cursor()
 
 class Login:
     def signup(self):
-        
         cursor.execute('CREATE TABLE IF NOT EXISTS user_data(name text,std integer,id text)')
         st.header('Hi, welcome')
         st.subheader('Sign up by entering your data')
@@ -31,11 +30,11 @@ class Login:
                 connect.commit()
                 st.warning('verifying.......🔍')
                 t.sleep(2)
-                st.session_state.page='home'
+                st.session_state.page='subject selection'
                 st.rerun()
        
            
-    def home(self):
+    def login_page(self):
        st.title('BOARD EXAM SCORE PREDICTOR📚')
        st.caption("Your success begins here")
        st.subheader('Welcome!!!')
@@ -48,7 +47,7 @@ class Login:
               if result:
                  st.warning('verifying.......🔍')
                  t.sleep(2)
-                 st.session_state.page='home'
+                 st.session_state.page='subject selection'
                  st.rerun()
               else:
                  st.warning('Wrong id. Check again')
@@ -57,16 +56,30 @@ class Login:
           st.session_state.page='signup'
           st.rerun()
 
+class Predictor:
+   def subject_comb(self):
+      st.title('BOARD EXAM PREDICTOR📚')
+      st.subheader('Select your subjects combination')
+      subjects=['physics','chemistry','maths','biology','computer science','english']
+      selected=st.multiselect("choose your subjects",subjects)
+      for subs in selected:
+         subject=subs
+         cursor.execute(f"CREATE TABLE IF NOT EXISTS {subject}(chapter text,theory integer,PYQ integer,NCERT_read integer)")
+         connect.commit()
+
+
+
 l=Login()
+p=Predictor()
 
 if 'page' not in st.session_state:
     st.session_state.page = 'home'
 
 if st.session_state.page=='home':
-      l.home()
+      l.login_page()
 
 elif st.session_state.page=='signup':
    l.signup()
 
-
-#The login and sign up section is fine. Now build the main stuffs, gooooooooo
+elif st.session_state.page=='subject selection':
+   p.subject_comb()
