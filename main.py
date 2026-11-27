@@ -30,7 +30,7 @@ class Login:
                 connect.commit()
                 st.warning('verifying.......🔍')
                 t.sleep(2)
-                st.session_state.page='subject selection'
+                st.session_state.page='subject_selection'
                 st.rerun()
        
            
@@ -47,7 +47,7 @@ class Login:
               if result:
                  st.warning('verifying.......🔍')
                  t.sleep(2)
-                 st.session_state.page='subject selection'
+                 st.session_state.page='subject_selection'
                  st.rerun()
               else:
                  st.warning('Wrong id. Check again')
@@ -64,8 +64,16 @@ class Predictor:
       selected=st.multiselect("choose your subjects",subjects)
       for subs in selected:
          subject=subs
-         cursor.execute(f"CREATE TABLE IF NOT EXISTS {subject}(user_id text,chapter text,theory integer default 0,PYQ integer default 0,NCERT_read integer default 0,PRIMARY KEY (user_id,chapter),FOREIGN KEY (user_id) REFERENCES user_data(id))")
-         connect.commit()
+      if st.button('Enter'):
+            cursor.execute(f"CREATE TABLE IF NOT EXISTS {subject}(user_id text,chapter text,theory integer default 0,PYQ integer default 0,NCERT_read integer default 0,PRIMARY KEY (user_id,chapter),FOREIGN KEY (user_id) REFERENCES user_data(id))")
+            connect.commit()
+            st.session_state.page='subject_page'
+            st.rerun()
+
+   def subject_selector(self):
+      st.session_state.page='home'
+
+         
 
       
 
@@ -81,5 +89,11 @@ if st.session_state.page=='home':
 elif st.session_state.page=='signup':
    l.signup()
 
-elif st.session_state.page=='subject selection':
+elif st.session_state.page=='subject_selection':
    p.subject_comb()
+
+elif st.session_state.page=='subject_page':
+   p.subject_selector
+
+
+#Just look at the claude's latest chat!!!!!!!, you got this bro.......
