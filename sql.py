@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 
 def get_conn():
     conn = sqlite3.connect("user.db")
@@ -17,6 +18,11 @@ def init_db():
             user_id TEXT, subject TEXT, chapter TEXT,
             theory INTEGER DEFAULT 0, pyq INTEGER DEFAULT 0, ncert_read INTEGER DEFAULT 0,
             PRIMARY KEY (user_id, subject, chapter),
+            FOREIGN KEY (user_id) REFERENCES user_data(user_id))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS prediction_history(
+            user_id TEXT, subject TEXT, day TEXT,
+            predicted_marks REAL, out_of INTEGER,
+            PRIMARY KEY (user_id, subject, day),
             FOREIGN KEY (user_id) REFERENCES user_data(user_id))""")
 
 def user_exists(user_id):
@@ -67,5 +73,19 @@ def get_all_progress(user_id):
     with get_conn() as conn:
         rows = conn.execute("SELECT subject, chapter, theory, pyq, ncert_read FROM progress WHERE user_id = ?",
                             (user_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_prediction(user_id, subject, predicted_marks, out_of):
+    with get_conn() as conn:
+        conn.execute("""INSERT INTO prediction_history VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, subject, day)
+            DO UPDATE SET predicted_marks = excluded.predicted_marks, out_of = excluded.out_of""",
+            (user_id, subject, date.today().isoformat(), predicted_marks, out_of))
+
+def get_history(user_id, subject):
+    with get_conn() as conn:
+        rows = conn.execute("""SELECT day, predicted_marks, out_of FROM prediction_history
+            WHERE user_id = ? AND subject = ? ORDER BY day""", (user_id, subject)).fetchall()
     return [dict(r) for r in rows]
 
