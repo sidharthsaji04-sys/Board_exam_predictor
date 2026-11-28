@@ -1,99 +1,150 @@
 import streamlit as st
-import sqlite3 as sql
-import time as t
+import sql
+import pandas as pd
+from chapters import CHAPTERS as ch
 
-connect=sql.connect('user.db')
-cursor=connect.cursor()
+sql.init_db()  
+
+SUBJECTS = ['physics', 'chemistry', 'maths', 'biology', 'english']
+
 
 class Login:
     def signup(self):
-        cursor.execute('CREATE TABLE IF NOT EXISTS user_data(name text,std integer,user_id text PRIMARY KEY)')
         st.header('Hi, welcome')
         st.subheader('Sign up by entering your data')
-        with st.form(key='sample'):
-          name=st.text_input('Enter your name: ')
-          std=st.number_input('Enter your standard: ',min_value=11,max_value=12)
-          user_id=st.text_input("create a id: ",help='id must be less than 4 charcters',max_chars=4)
-          st.caption('id must be less than 4 charcters')
-          submit_button=st.form_submit_button(label='Submit')
-          if submit_button:
-             cursor.execute("SELECT 1 FROM user_data WHERE user_id=?",(user_id,))
-             checker=cursor.fetchone()
-             if checker:
-                st.warning('id already exists. Try another')
-             if not name:
-                st.warning("Fill the name column")
-             if not std:
-                st.warning('Fill the standard column')
-             else:
-                cursor.execute("INSERT INTO user_data VALUES(?,?,?)",(name,std,user_id))
-                connect.commit()
-                st.warning('verifying.......🔍')
-                t.sleep(2)
-                st.session_state.page='subject_selection'
-                st.rerun()
-       
-           
-    def login_page(self):
-       st.title('BOARD EXAM SCORE PREDICTOR📚')
-       st.caption("Your success begins here")
-       st.subheader('Welcome!!!')
-       with st.form(key='sample'):
-        user_id=st.text_input('Enter your id: ',max_chars=4)
-        submit_button=st.form_submit_button(label='Submit')
-        if submit_button:
-              cursor.execute('SELECT 1 FROM user_data WHERE user_id=?',(user_id,))
-              result=cursor.fetchone()
-              if result:
-                 st.warning('verifying.......🔍')
-                 t.sleep(2)
-                 st.session_state.page='subject_selection'
-                 st.rerun()
-              else:
-                 st.warning('Wrong id. Check again')
-       st.subheader('Are you New user, sign up below👇')
-       if st.button('Sign up'):
-          st.session_state.page='signup'
-          st.rerun()
+        with st.form(key='signup_form'):
+            name = st.text_input('Enter your name: ')
+            std = st.number_input('Enter your standard: ', min_value=11, max_value=12)
+            user_id = st.text_input('Create an id: ', max_chars=4)
+            st.caption('id can be up to 4 characters')
+            submit_button = st.form_submit_button(label='Submit')
 
-class Predictor:
-   def subject_comb(self):
-      st.title('BOARD EXAM PREDICTOR📚')
-      st.subheader('Select your subjects combination')
-      subjects=['physics','chemistry','maths','biology','computer science','english']
-      selected=st.multiselect("choose your subjects",subjects)
-      for subs in selected:
-         subject=subs
-      if st.button('Enter'):
-            cursor.execute(f"CREATE TABLE IF NOT EXISTS {subject}(user_id text,chapter text,theory integer default 0,PYQ integer default 0,NCERT_read integer default 0,PRIMARY KEY (user_id,chapter),FOREIGN KEY (user_id) REFERENCES user_data(id))")
-            connect.commit()
-            st.session_state.page='subject_page'
+        if submit_button:
+            name = name.strip()
+            user_id = user_id.strip()
+            if not name:
+                st.warning('Fill the name column')
+            elif not user_id:
+                st.warning('Enter an id')
+            elif sql.user_exists(user_id):
+                st.warning('id already exists. Try another')
+            else:
+                sql.create_user(user_id, name, int(std))
+                st.session_state.user_id = user_id
+                st.session_state.page = 'subject_selection'
+                st.rerun()
+
+        if st.button('Back to login'):
+            st.session_state.page = 'home'
             st.rerun()
 
-   def subject_selector(self):
-      st.session_state.page='home'
+    def login_page(self):
+        st.title('BOARD EXAM SCORE PREDICTOR📚')
+        st.caption('Your success begins here')
+        st.subheader('Welcome!!!')
+        with st.form(key='login_form'):
+            user_id = st.text_input('Enter your id: ', max_chars=4)
+            submit_button = st.form_submit_button(label='Submit')
 
-         
+        if submit_button:
+            user_id = user_id.strip()
+            if sql.user_exists(user_id):
+                st.session_state.user_id = user_id
+                if sql.get_subjects(user_id):
+                    st.session_state.page = 'subject_page'
+                else:
+                    st.session_state.page = 'subject_selection'
+                st.rerun()
+            else:
+                st.warning('Wrong id. Check again')
 
-      
+        st.subheader('Are you a new user? Sign up below👇')
+        if st.button('Sign up'):
+            st.session_state.page = 'signup'
+            st.rerun()
 
-l=Login()
-p=Predictor()
+
+class Predictor:
+    def subject_comb(self):
+        st.title('BOARD EXAM PREDICTOR📚')
+        st.subheader('Select your subjects combination')
+        selected_subs= st.multiselect('choose your subjects', SUBJECTS)
+
+        if st.button('Enter'):
+            if not selected_subs:
+                st.warning('Pick at least one subject')
+            else:
+                sql.save_subjects(st.session_state.user_id, selected_subs)
+                st.session_state.page = 'subject_page'
+                st.rerun()
+
+    def subject_entry(self):
+        uid=st.session_state.user_id
+        subject=st.session_state.current_subject
+
+        st.title(subject.title())
+        rows=sql.get_progress(uid,subject)
+        saved={}
+        for row in rows:
+            saved[row['chapters']]=row
+            
+        h1, h2, h3, h4 = st.columns([3, 1, 1, 1])
+        h1.write('**Chapter**')
+        h2.write('**Theory**')
+        h3.write('**PYQ**')
+        h4.write('**NCERT**')
+
+        ticks = {}
+        for chapter in ch[subject]:
+            old = saved.get(chapter, {})
+            c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
+            c1.write(chapter)
+            theory = c2.checkbox('theory', value=bool(old.get('theory', 0)),
+                                 key='theory_' + subject + chapter, label_visibility='collapsed')
+            pyq = c3.checkbox('pyq', value=bool(old.get('pyq', 0)),
+                              key='pyq_' + subject + chapter, label_visibility='collapsed')
+            ncert = c4.checkbox('ncert', value=bool(old.get('ncert_read', 0)),
+                                key='ncert_' + subject + chapter, label_visibility='collapsed')
+            ticks[chapter] = (theory, pyq, ncert)
+
+        if st.button('Get progress'):
+            for chapter in ticks:
+                theory, pyq, ncert = ticks[chapter]
+                sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert))
+                st.session_state.page='progress'
+                st.rerun()
+
+    def progress(self):
+        st.title('Progress page')
+
+    def subject_selector(self):
+        subjects = sql.get_subjects(st.session_state.user_id)
+        st.title('Subject page')
+        for subject in subjects:
+         if st.button(subject.title(), key=f'btn_{subject}', use_container_width=True):
+            st.session_state.current_subject = subject
+            st.session_state.page = 'sub_entry'
+            st.rerun()
+
+
+l = Login()
+p = Predictor()
 
 if 'page' not in st.session_state:
     st.session_state.page = 'home'
 
-if st.session_state.page=='home':
-      l.login_page()
+if st.session_state.page in ('subject_selection', 'subject_page') and 'user_id' not in st.session_state:
+    st.session_state.page = 'home'
 
-elif st.session_state.page=='signup':
-   l.signup()
-
-elif st.session_state.page=='subject_selection':
-   p.subject_comb()
-
-elif st.session_state.page=='subject_page':
-   p.subject_selector
-
-
-#Just look at the claude's latest chat!!!!!!!, you got this bro.......
+if st.session_state.page == 'home':
+    l.login_page()
+elif st.session_state.page == 'signup':
+    l.signup()
+elif st.session_state.page == 'subject_selection':
+    p.subject_comb()
+elif st.session_state.page == 'subject_page':
+    p.subject_selector()
+elif st.session_state.page=='sub_entry':
+    p.subject_entry()
+elif st.session_state.page=='progress':
+    p.progress()
