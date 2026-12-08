@@ -107,15 +107,19 @@ class Predictor:
                                 key='ncert_' + subject + chapter, label_visibility='collapsed')
             ticks[chapter] = (theory, pyq, ncert)
 
-        if st.button('Get progress'):
-            for chapter in ticks:
+        left,right=st.columns([5,1])
+        with right:
+            if st.button('Get progress'):
+              for chapter in ticks:
                 theory, pyq, ncert = ticks[chapter]
                 sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert))
                 st.session_state.page='progress'
                 st.rerun()
+        
 
     def progress(self):
         st.title('Progress page')
+        st.warning('currently under working, sorry')
 
     def subject_selector(self):
         subjects = sql.get_subjects(st.session_state.user_id)
