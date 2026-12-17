@@ -58,13 +58,24 @@ class Login:
             else:
                 st.warning('Wrong id. Check again')
 
+
         st.subheader('Are you a new user? Sign up below👇')
         if st.button('Sign up'):
             st.session_state.page = 'signup'
             st.rerun()
 
 
+
 class Predictor:
+    def subject_selector(self):
+        subjects = sql.get_subjects(st.session_state.user_id)
+        st.title('Subject page')
+        for subject in subjects:
+         if st.button(subject.title(), key=f'btn_{subject}', use_container_width=True):
+            st.session_state.current_subject = subject
+            st.session_state.page = 'sub_entry'
+            st.rerun()
+
     def subject_comb(self):
         st.title('BOARD EXAM PREDICTOR📚')
         st.subheader('Select your subjects combination')
@@ -86,49 +97,47 @@ class Predictor:
         rows=sql.get_progress(uid,subject)
         saved={}
         for row in rows:
-            saved[row['chapters']]=row
+            saved[row['chapter']]=row
             
-        h1, h2, h3, h4 = st.columns([3, 1, 1, 1])
+        h1, h2, h3, h4,h5 = st.columns([3, 1, 1, 1,2])
         h1.write('**Chapter**')
         h2.write('**Theory**')
         h3.write('**PYQ**')
-        h4.write('**NCERT**')
+        h4.write('**NCERT READ**')
+        h5.write('**PROGRESS**')
 
         ticks = {}
         for chapter in ch[subject]:
             old = saved.get(chapter, {})
-            c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
+            c1, c2, c3, c4,c5= st.columns([3, 1, 1, 1,2])
             c1.write(chapter)
             theory = c2.checkbox('theory', value=bool(old.get('theory', 0)),
                                  key='theory_' + subject + chapter, label_visibility='collapsed')
             pyq = c3.checkbox('pyq', value=bool(old.get('pyq', 0)),
                               key='pyq_' + subject + chapter, label_visibility='collapsed')
-            ncert = c4.checkbox('ncert', value=bool(old.get('ncert_read', 0)),
-                                key='ncert_' + subject + chapter, label_visibility='collapsed')
-            ticks[chapter] = (theory, pyq, ncert)
+            ncert_read = c4.checkbox('ncert_read', value=bool(old.get('ncert_read', 0)),
+                                key='ncert_read_' + subject + chapter, label_visibility='collapsed')
+            done = theory + pyq + ncert_read      
+            if done == 3:
+             c5.write('Finished ☑️')
+            elif done == 2:
+             c5.write('One more to go :)')
+            else:
+             c5.write('Incomplete :(')
 
+            ticks[chapter] = (theory, pyq, ncert_read)
         left,right=st.columns([5,1])
         with right:
             if st.button('Get progress'):
               for chapter in ticks:
-                theory, pyq, ncert = ticks[chapter]
-                sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert))
+                theory, pyq, ncert_read = ticks[chapter]
+                sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert_read))
                 st.session_state.page='progress'
-                st.rerun()
-        
+              st.rerun()
 
-    def progress(self):
-        st.title('Progress page')
-        st.warning('currently under working, sorry')
-
-    def subject_selector(self):
-        subjects = sql.get_subjects(st.session_state.user_id)
-        st.title('Subject page')
-        for subject in subjects:
-         if st.button(subject.title(), key=f'btn_{subject}', use_container_width=True):
-            st.session_state.current_subject = subject
-            st.session_state.page = 'sub_entry'
-            st.rerun()
+        st.subheader('progress')
+        subject=st.session_state.current_subject
+        prog=sql.get_progress(st.session_state.user_id,subject)
 
 
 l = Login()
@@ -152,3 +161,4 @@ elif st.session_state.page=='sub_entry':
     p.subject_entry()
 elif st.session_state.page=='progress':
     p.progress()
+
