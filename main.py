@@ -64,7 +64,31 @@ class Login:
             st.session_state.page = 'signup'
             st.rerun()
 
-
+class Progression_cal:
+    tick_weightage={
+    "chemistry": {"theory": 0.3, "pyq": 0.3, "ncert_read": 0.4},
+    "biology":   {"theory": 0.3, "pyq": 0.3, "ncert_read": 0.4},
+    "maths":     {"theory": 0.4, "pyq": 0.55, "ncert_read": 0.05},
+    "physics":   {"theory": 0.45, "pyq": 0.45, "ncert_read": 0.1},
+    "english":   {"theory": 0.34, "pyq": 0.33, "ncert_read": 0.33}
+     }
+    def progress(self):
+        uid=st.session_state.user_id
+        subject=st.session_state.current_subject
+        chapters=ch[subject]
+        total=sum(chapters.values())
+        rows=sql.get_progress(uid,subject)
+        saved={}
+        for row in rows:
+            saved[row['chapter']]=row
+        expected=0
+        weight=self.tick_weightage.get(subject)
+        for chapter,mark in chapters.items():
+            row=saved.get(chapter,{})
+            calculation=(weight['theory']*row.get('theory',0) + weight['pyq']*row.get('pyq',0) +weight['ncert_read']*row.get('ncert_read',0))
+            expected+=mark*calculation
+            sql.save_prediction(uid,subject,expected,total)
+        return round(expected/total*100,1)
 
 class Predictor:
     def subject_selector(self):
@@ -132,16 +156,17 @@ class Predictor:
               for chapter in ticks:
                 theory, pyq, ncert_read = ticks[chapter]
                 sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert_read))
-                st.session_state.page='progress'
-              st.rerun()
-
-        st.subheader('progress')
-        subject=st.session_state.current_subject
-        prog=sql.get_progress(st.session_state.user_id,subject)
+              predicted_mark=r.progress()
+              past_score=sql.get_history(uid,subject)
+              st.write(f'Your expected score for {subject} - {predicted_mark}%')
+              for row in past_score:
+                  previous_mark=row['predicted_marks']
+              st.write(f'Your previous score was {round(previous_mark)}%')
 
 
 l = Login()
 p = Predictor()
+r=Progression_cal()
 
 if 'page' not in st.session_state:
     st.session_state.page = 'home'
@@ -159,6 +184,5 @@ elif st.session_state.page == 'subject_page':
     p.subject_selector()
 elif st.session_state.page=='sub_entry':
     p.subject_entry()
-elif st.session_state.page=='progress':
-    p.progress()
+
 
