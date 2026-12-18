@@ -158,10 +158,15 @@ class Predictor:
                 sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert_read))
               predicted_mark=r.progress()
               past_score=sql.get_history(uid,subject)
-              st.write(f'Your expected score for {subject} - {predicted_mark}%')
+              st.write(f'Expected score for {subject} - {predicted_mark}%')
               for row in past_score:
                   previous_mark=row['predicted_marks']
-              st.write(f'Your previous score was {round(previous_mark)}%')
+              st.write(f'Previous score-{round(previous_mark)}%')
+              difference=predicted_mark-previous_mark
+              if predicted_mark>previous_mark:
+                  st.write(f'Increased {difference}%')
+              else:
+                  st.write(f"Reduced {difference}%")
 
 
 l = Login()
