@@ -2,6 +2,7 @@ import streamlit as st
 import sql
 import pandas as pd
 from chapters import CHAPTERS as ch
+from datetime import date
 
 sql.init_db()  
 
@@ -72,6 +73,8 @@ class Progression_cal:
     "physics":   {"theory": 0.45, "pyq": 0.45, "ncert_read": 0.1},
     "english":   {"theory": 0.34, "pyq": 0.33, "ncert_read": 0.33}
      }
+    theory_includes_ncert = ('maths', 'physics')
+
     def progress(self):
         uid=st.session_state.user_id
         subject=st.session_state.current_subject
@@ -83,12 +86,20 @@ class Progression_cal:
             saved[row['chapter']]=row
         expected=0
         weight=self.tick_weightage.get(subject)
-        for chapter,mark in chapters.items():
-            row=saved.get(chapter,{})
-            calculation=(weight['theory']*row.get('theory',0) + weight['pyq']*row.get('pyq',0) +weight['ncert_read']*row.get('ncert_read',0))
-            expected+=mark*calculation
-            sql.save_prediction(uid,subject,expected,total)
-        return round(expected/total*100,1)
+        for chapter, mark in chapters.items():
+          row = saved.get(chapter, {})
+          theory = row.get('theory', 0)
+          pyq = row.get('pyq', 0)
+          ncert = row.get('ncert_read', 0)
+          if subject in self.theory_includes_ncert and theory == 1:
+            ncert = 1
+
+          calculation = (weight['theory'] * theory
+                   + weight['pyq'] * pyq
+                   + weight['ncert_read'] * ncert)
+          expected += mark * calculation   
+        sql.save_prediction(uid,subject,expected,total)
+        return round(expected/total*100,1),total
 
 class Predictor:
     def subject_selector(self):
@@ -113,60 +124,74 @@ class Predictor:
                 st.session_state.page = 'subject_page'
                 st.rerun()
 
+
     def subject_entry(self):
-        uid=st.session_state.user_id
-        subject=st.session_state.current_subject
-
+        uid = st.session_state.user_id
+        subject = st.session_state.current_subject
         st.title(subject.title())
-        rows=sql.get_progress(uid,subject)
-        saved={}
-        for row in rows:
-            saved[row['chapter']]=row
-            
-        h1, h2, h3, h4,h5 = st.columns([3, 1, 1, 1,2])
-        h1.write('**Chapter**')
-        h2.write('**Theory**')
-        h3.write('**PYQ**')
-        h4.write('**NCERT READ**')
-        h5.write('**PROGRESS**')
 
-        ticks = {}
+        # 1. saved ticks, as a dict: chapter -> row
+        saved = {}
+        for row in sql.get_progress(uid, subject):
+            saved[row['chapter']] = row
+
+        # 2. build the table (one row per chapter)
+        table_rows = []
         for chapter in ch[subject]:
             old = saved.get(chapter, {})
-            c1, c2, c3, c4,c5= st.columns([3, 1, 1, 1,2])
-            c1.write(chapter)
-            theory = c2.checkbox('theory', value=bool(old.get('theory', 0)),
-                                 key='theory_' + subject + chapter, label_visibility='collapsed')
-            pyq = c3.checkbox('pyq', value=bool(old.get('pyq', 0)),
-                              key='pyq_' + subject + chapter, label_visibility='collapsed')
-            ncert_read = c4.checkbox('ncert_read', value=bool(old.get('ncert_read', 0)),
-                                key='ncert_read_' + subject + chapter, label_visibility='collapsed')
-            done = theory + pyq + ncert_read      
-            if done == 3:
-             c5.write('Finished ☑️')
-            elif done == 2:
-             c5.write('One more to go :)')
-            else:
-             c5.write('Incomplete :(')
+            table_rows.append({
+                'Chapter': chapter,
+                'Theory': bool(old.get('theory', 0)),
+                'PYQ': bool(old.get('pyq', 0)),
+                'NCERT': bool(old.get('ncert_read', 0)),
+            })
+        df = pd.DataFrame(table_rows)
 
-            ticks[chapter] = (theory, pyq, ncert_read)
-        left,right=st.columns([5,1])
-        with right:
-            if st.button('Get progress'):
-              for chapter in ticks:
-                theory, pyq, ncert_read = ticks[chapter]
-                sql.save_progress(uid, subject, chapter, int(theory), int(pyq), int(ncert_read))
-              predicted_mark=r.progress()
-              past_score=sql.get_history(uid,subject)
-              st.write(f'Expected score for {subject} - {predicted_mark}%')
-              for row in past_score:
-                  previous_mark=row['predicted_marks']
-              st.write(f'Previous score-{round(previous_mark)}%')
-              difference=predicted_mark-previous_mark
-              if predicted_mark>previous_mark:
-                  st.write(f'Increased {difference}%')
-              else:
-                  st.write(f"Reduced {difference}%")
+        # 3. show it as an editable table
+        edited = st.data_editor(
+            df,
+            hide_index=True,
+            width='stretch',
+            disabled=['Chapter'],
+            key='editor_' + subject,
+        )
+
+        # 4. live count of finished chapters
+        finished = edited[['Theory', 'PYQ', 'NCERT']].all(axis=1).sum()
+        st.caption(f'{finished} of {len(edited)} chapters finished')
+
+        # 5. save button
+        if st.button('Save and get progress'):
+            for i, row in edited.iterrows():
+                sql.save_progress(uid, subject, row['Chapter'],
+                                  int(row['Theory']), int(row['PYQ']), int(row['NCERT']))
+
+            # read old history BEFORE saving today's prediction
+            today = date.today().isoformat()
+            earlier = []
+            for h in sql.get_history(uid, subject):
+                if h['day'] != today:
+                    earlier.append(h)
+
+            marks,total = r.progress()
+            pct = round(marks)
+            sql.save_prediction(uid, subject, marks, total)
+
+            st.write(f'Expected score for {subject}: {pct}%')
+
+            if len(earlier) == 0:
+                st.write('No previous score yet. Come back after your next study session!')
+            else:
+                last = earlier[-1]
+                previous = round(last['predicted_marks'] / last['out_of'] * 100, 1)
+                difference = round(pct - previous, 1)
+                st.write(f'Previous score: {previous}%')
+                if difference > 0:
+                    st.write(f'Increased by {difference}%')
+                elif difference < 0:
+                    st.write(f'Reduced by {abs(difference)}%')
+                else:
+                    st.write('No change since last time')
 
 
 l = Login()
