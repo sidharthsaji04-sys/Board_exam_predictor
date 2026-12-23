@@ -71,6 +71,12 @@ def user_exists(user_id):
         cur.execute("SELECT 1 FROM user_data WHERE user_id = %s", (user_id,))
         return cur.fetchone() is not None
 
+def user_name(user_id):
+    with get_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT name FROM user_data WHERE user_id = %s", (user_id,))
+        return cur.fetchone() is not None
+
 
 def create_user(user_id, name, std):
     with get_conn() as conn:

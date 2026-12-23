@@ -71,8 +71,8 @@ class Login:
 
 class Progression_cal:
     tick_weightage={
-    "chemistry": {"theory": 0.3, "pyq": 0.3, "ncert_read": 0.4},
-    "biology":   {"theory": 0.3, "pyq": 0.3, "ncert_read": 0.4},
+    "chemistry": {"theory": 0.5, "pyq": 0.3, "ncert_read": 0.2},
+    "biology":   {"theory": 0.4, "pyq": 0.3, "ncert_read": 0.3},
     "maths":     {"theory": 0.4, "pyq": 0.6, "ncert_read": 0},
     "physics":   {"theory": 0.55, "pyq": 0.45, "ncert_read": 0},
     "english":   {"theory": 0.34, "pyq": 0.33, "ncert_read": 0.33}
@@ -104,7 +104,10 @@ class Progression_cal:
 class Predictor:
     def subject_selector(self):
         subjects = sql.get_subjects(st.session_state.user_id)
-        st.title('Subject page')
+        name=sql.user_name(st.session_state.user_id)
+        st.title('BOARD EXAM PREDICTOR')
+        st.header(f'Here you go,{name}')
+        st.subheader('Subject page')
         for subject in subjects:
          if st.button(subject.title(), key=f'btn_{subject}', use_container_width=True):
             st.session_state.current_subject = subject
@@ -113,6 +116,8 @@ class Predictor:
 
     def subject_comb(self):
         st.title('BOARD EXAM PREDICTOR📚')
+        name=sql.user_name(st.session_state.user_id)
+        st.header(f'Hi,{name}')
         st.subheader('Select your subjects combination')
         selected_subs= st.multiselect('choose your subjects', SUBJECTS)
                                                             
@@ -120,6 +125,7 @@ class Predictor:
             if not selected_subs:
                 st.warning('Pick at least one subject')
             else:
+                st.write('Great selection of subjects')
                 sql.save_subjects(st.session_state.user_id, selected_subs)
                 st.session_state.page = 'subject_page'
                 st.rerun()
