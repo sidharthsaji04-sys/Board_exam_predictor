@@ -104,10 +104,8 @@ class Progression_cal:
 class Predictor:
     def subject_selector(self):
         subjects = sql.get_subjects(st.session_state.user_id)
-        name=sql.user_name(st.session_state.user_id)
         st.title('BOARD EXAM PREDICTOR')
-        st.header(f'Here you go,{name}')
-        st.subheader('Subject page')
+        st.header('Subject page')
         for subject in subjects:
          if st.button(subject.title(), key=f'btn_{subject}', use_container_width=True):
             st.session_state.current_subject = subject
@@ -116,9 +114,7 @@ class Predictor:
 
     def subject_comb(self):
         st.title('BOARD EXAM PREDICTOR📚')
-        name=sql.user_name(st.session_state.user_id)
-        st.header(f'Hi,{name}')
-        st.subheader('Select your subjects combination')
+        st.header('Select your subjects combination')
         selected_subs= st.multiselect('choose your subjects', SUBJECTS)
                                                             
         if st.button('Enter'):
