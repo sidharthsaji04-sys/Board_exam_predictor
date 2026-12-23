@@ -1,91 +1,144 @@
-import sqlite3
+import pg8000.dbapi
+import streamlit as st
+from contextlib import contextmanager
 from datetime import date
+from urllib.parse import urlparse, unquote
 
+
+@contextmanager
 def get_conn():
-    conn = sqlite3.connect("user.db")
-    conn.row_factory = sqlite3.Row
-    return conn
+    u = urlparse(st.secrets["DB_URL"])
+    conn = pg8000.dbapi.connect(
+        user=unquote(u.username),
+        password=unquote(u.password),
+        host=u.hostname,
+        port=u.port or 5432,
+        database=u.path.lstrip("/"),
+        ssl_context=True,
+    )
+    try:
+        yield conn
+        conn.commit()          # save changes if no error happened
+    except Exception:
+        conn.rollback()        # undo everything if something failed
+        raise
+    finally:
+        conn.close()
+
+
+def rows_to_dicts(cur):
+    names = [col[0] for col in cur.description]
+    return [dict(zip(names, row)) for row in cur.fetchall()]
+
 
 def init_db():
     with get_conn() as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS user_data(
+        cur = conn.cursor()
+        cur.execute("""CREATE TABLE IF NOT EXISTS user_data(
             user_id TEXT PRIMARY KEY, name TEXT NOT NULL, std INTEGER NOT NULL)""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS user_subjects(
+        cur.execute("""CREATE TABLE IF NOT EXISTS user_subjects(
             user_id TEXT, subject TEXT,
             PRIMARY KEY (user_id, subject),
             FOREIGN KEY (user_id) REFERENCES user_data(user_id))""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS progress(
+        cur.execute("""CREATE TABLE IF NOT EXISTS progress(
             user_id TEXT, subject TEXT, chapter TEXT,
             theory INTEGER DEFAULT 0, pyq INTEGER DEFAULT 0, ncert_read INTEGER DEFAULT 0,
             PRIMARY KEY (user_id, subject, chapter),
             FOREIGN KEY (user_id) REFERENCES user_data(user_id))""")
-        conn.execute("""CREATE TABLE IF NOT EXISTS prediction_history(
+        cur.execute("""CREATE TABLE IF NOT EXISTS prediction_history(
             user_id TEXT, subject TEXT, day TEXT,
             predicted_marks REAL, out_of INTEGER,
             PRIMARY KEY (user_id, subject, day),
             FOREIGN KEY (user_id) REFERENCES user_data(user_id))""")
+        # lock the tables against Supabase's public web API
+        for table in ("user_data", "user_subjects", "progress", "prediction_history"):
+            cur.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+
 
 def user_exists(user_id):
     with get_conn() as conn:
-        return conn.execute("SELECT 1 FROM user_data WHERE user_id = ?", (user_id,)).fetchone() is not None
+        cur = conn.cursor()
+        cur.execute("SELECT 1 FROM user_data WHERE user_id = %s", (user_id,))
+        return cur.fetchone() is not None
+
 
 def create_user(user_id, name, std):
     with get_conn() as conn:
-        conn.execute("INSERT INTO user_data VALUES (?, ?, ?)", (user_id, name, std))
+        cur = conn.cursor()
+        cur.execute("INSERT INTO user_data VALUES (%s, %s, %s)", (user_id, name, std))
+
 
 def save_subjects(user_id, subjects):
     with get_conn() as conn:
-        conn.execute("DELETE FROM user_subjects WHERE user_id = ?", (user_id,))
-        conn.executemany("INSERT INTO user_subjects VALUES (?, ?)", [(user_id, s) for s in subjects])
+        cur = conn.cursor()
+        cur.execute("DELETE FROM user_subjects WHERE user_id = %s", (user_id,))
+        cur.executemany("INSERT INTO user_subjects VALUES (%s, %s)",
+                        [(user_id, s) for s in subjects])
+
 
 def get_subjects(user_id):
     with get_conn() as conn:
-        rows = conn.execute("SELECT subject FROM user_subjects WHERE user_id = ?", (user_id,)).fetchall()
+        cur = conn.cursor()
+        cur.execute("SELECT subject FROM user_subjects WHERE user_id = %s", (user_id,))
+        rows = rows_to_dicts(cur)
     return [r["subject"] for r in rows]
+
 
 def save_progress(user_id, subject, chapter, theory, pyq, ncert_read):
     with get_conn() as conn:
-        conn.execute("""INSERT INTO progress VALUES (?, ?, ?, ?, ?, ?)
+        cur = conn.cursor()
+        cur.execute("""INSERT INTO progress VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT(user_id, subject, chapter)
             DO UPDATE SET theory = excluded.theory, pyq = excluded.pyq, ncert_read = excluded.ncert_read""",
             (user_id, subject, chapter, theory, pyq, ncert_read))
 
+
 def get_progress(user_id, subject):
     with get_conn() as conn:
-        rows = conn.execute("SELECT chapter, theory, pyq, ncert_read FROM progress WHERE user_id = ? AND subject = ?",
-                            (user_id, subject)).fetchall()
-    return [dict(r) for r in rows]
+        cur = conn.cursor()
+        cur.execute("SELECT chapter, theory, pyq, ncert_read FROM progress WHERE user_id = %s AND subject = %s",
+                    (user_id, subject))
+        return rows_to_dicts(cur)
+
 
 def get_user(user_id):
     with get_conn() as conn:
-        row = conn.execute("SELECT name, std FROM user_data WHERE user_id = ?", (user_id,)).fetchone()
-    return dict(row) if row else None
+        cur = conn.cursor()
+        cur.execute("SELECT name, std FROM user_data WHERE user_id = %s", (user_id,))
+        rows = rows_to_dicts(cur)
+    return rows[0] if rows else None
+
 
 def save_progress_bulk(user_id, subject, rows):
     """rows = list of dicts: chapter, theory, pyq, ncert_read"""
     with get_conn() as conn:
-        conn.executemany("""INSERT INTO progress VALUES (?, ?, ?, ?, ?, ?)
+        cur = conn.cursor()
+        cur.executemany("""INSERT INTO progress VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT(user_id, subject, chapter)
             DO UPDATE SET theory = excluded.theory, pyq = excluded.pyq, ncert_read = excluded.ncert_read""",
             [(user_id, subject, r["chapter"], int(r["theory"]), int(r["pyq"]), int(r["ncert_read"])) for r in rows])
 
+
 def get_all_progress(user_id):
     with get_conn() as conn:
-        rows = conn.execute("SELECT subject, chapter, theory, pyq, ncert_read FROM progress WHERE user_id = ?",
-                            (user_id,)).fetchall()
-    return [dict(r) for r in rows]
+        cur = conn.cursor()
+        cur.execute("SELECT subject, chapter, theory, pyq, ncert_read FROM progress WHERE user_id = %s",
+                    (user_id,))
+        return rows_to_dicts(cur)
 
 
 def save_prediction(user_id, subject, predicted_marks, out_of):
     with get_conn() as conn:
-        conn.execute("""INSERT INTO prediction_history VALUES (?, ?, ?, ?, ?)
+        cur = conn.cursor()
+        cur.execute("""INSERT INTO prediction_history VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT(user_id, subject, day)
             DO UPDATE SET predicted_marks = excluded.predicted_marks, out_of = excluded.out_of""",
             (user_id, subject, date.today().isoformat(), predicted_marks, out_of))
 
+
 def get_history(user_id, subject):
     with get_conn() as conn:
-        rows = conn.execute("""SELECT day, predicted_marks, out_of FROM prediction_history
-            WHERE user_id = ? AND subject = ? ORDER BY day""", (user_id, subject)).fetchall()
-    return [dict(r) for r in rows]
-
+        cur = conn.cursor()
+        cur.execute("""SELECT day, predicted_marks, out_of FROM prediction_history
+            WHERE user_id = %s AND subject = %s ORDER BY day""", (user_id, subject))
+        return rows_to_dicts(cur)

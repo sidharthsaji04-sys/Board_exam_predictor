@@ -15,7 +15,7 @@ class Login:
         st.subheader('Sign up by entering your data')
         with st.form(key='signup_form'):
             name = st.text_input('Enter your name: ')
-            std = st.number_input('Enter your standard: ', min_value=11, max_value=12)
+            std = st.number_input('Enter your standard: ', min_value=12, max_value=12)
             user_id = st.text_input('Create an id: ', max_chars=4)
             st.caption('id can be up to 4 characters')
             submit_button = st.form_submit_button(label='Submit')
@@ -69,8 +69,8 @@ class Progression_cal:
     tick_weightage={
     "chemistry": {"theory": 0.3, "pyq": 0.3, "ncert_read": 0.4},
     "biology":   {"theory": 0.3, "pyq": 0.3, "ncert_read": 0.4},
-    "maths":     {"theory": 0.4, "pyq": 0.55, "ncert_read": 0.05},
-    "physics":   {"theory": 0.45, "pyq": 0.45, "ncert_read": 0.1},
+    "maths":     {"theory": 0.4, "pyq": 0.6, "ncert_read": 0},
+    "physics":   {"theory": 0.55, "pyq": 0.45, "ncert_read": 0},
     "english":   {"theory": 0.34, "pyq": 0.33, "ncert_read": 0.33}
      }
     theory_includes_ncert = ('maths', 'physics')
@@ -91,15 +91,11 @@ class Progression_cal:
           theory = row.get('theory', 0)
           pyq = row.get('pyq', 0)
           ncert = row.get('ncert_read', 0)
-          if subject in self.theory_includes_ncert and theory == 1:
-            ncert = 1
-
           calculation = (weight['theory'] * theory
                    + weight['pyq'] * pyq
                    + weight['ncert_read'] * ncert)
-          expected += mark * calculation   
-        sql.save_prediction(uid,subject,expected,total)
-        return round(expected/total*100,1),total
+          expected += mark * calculation  
+        return expected,total
 
 class Predictor:
     def subject_selector(self):
@@ -115,7 +111,7 @@ class Predictor:
         st.title('BOARD EXAM PREDICTOR📚')
         st.subheader('Select your subjects combination')
         selected_subs= st.multiselect('choose your subjects', SUBJECTS)
-
+                                                            
         if st.button('Enter'):
             if not selected_subs:
                 st.warning('Pick at least one subject')
@@ -124,11 +120,12 @@ class Predictor:
                 st.session_state.page = 'subject_page'
                 st.rerun()
 
-
     def subject_entry(self):
         uid = st.session_state.user_id
         subject = st.session_state.current_subject
         st.title(subject.title())
+        NCERT_subjects = ('biology', 'chemistry')
+        has_ncert = subject in NCERT_subjects
 
         # 1. saved ticks, as a dict: chapter -> row
         saved = {}
@@ -139,12 +136,14 @@ class Predictor:
         table_rows = []
         for chapter in ch[subject]:
             old = saved.get(chapter, {})
-            table_rows.append({
+            line = {
                 'Chapter': chapter,
                 'Theory': bool(old.get('theory', 0)),
                 'PYQ': bool(old.get('pyq', 0)),
-                'NCERT': bool(old.get('ncert_read', 0)),
-            })
+            }
+            if has_ncert:
+                line['NCERT'] = bool(old.get('ncert_read', 0))
+            table_rows.append(line)
         df = pd.DataFrame(table_rows)
 
         # 3. show it as an editable table
@@ -157,26 +156,27 @@ class Predictor:
         )
 
         # 4. live count of finished chapters
-        finished = edited[['Theory', 'PYQ', 'NCERT']].all(axis=1).sum()
+        tick_columns = [c for c in edited.columns if c != 'Chapter']
+        finished = edited[tick_columns].all(axis=1).sum()
         st.caption(f'{finished} of {len(edited)} chapters finished')
 
         # 5. save button
         if st.button('Save and get progress'):
             for i, row in edited.iterrows():
+                ncert = int(row['NCERT']) if has_ncert else 0
                 sql.save_progress(uid, subject, row['Chapter'],
-                                  int(row['Theory']), int(row['PYQ']), int(row['NCERT']))
+                                  int(row['Theory']), int(row['PYQ']), ncert)
 
             # read old history BEFORE saving today's prediction
             today = date.today().isoformat()
             earlier = []
             for h in sql.get_history(uid, subject):
-                if h['day'] != today:
+                if h['day']:
                     earlier.append(h)
 
-            marks,total = r.progress()
-            pct = round(marks)
+            marks, total = r.progress()
+            pct = round(marks/total*100,1)
             sql.save_prediction(uid, subject, marks, total)
-
             st.write(f'Expected score for {subject}: {pct}%')
 
             if len(earlier) == 0:
@@ -185,13 +185,17 @@ class Predictor:
                 last = earlier[-1]
                 previous = round(last['predicted_marks'] / last['out_of'] * 100, 1)
                 difference = round(pct - previous, 1)
-                st.write(f'Previous score: {previous}%')
+                st.write(f"Previous score: {previous}% on {last['day']}")
                 if difference > 0:
-                    st.write(f'Increased by {difference}%')
+                    st.success(f'Increased by {difference}%')
                 elif difference < 0:
-                    st.write(f'Reduced by {abs(difference)}%')
+                    st.warning(f'Reduced by {abs(difference)}%')
                 else:
                     st.write('No change since last time')
+
+        if st.button('Back to home'):
+            st.session_state.page='subject_page'
+            st.rerun()
 
 
 l = Login()
@@ -214,5 +218,4 @@ elif st.session_state.page == 'subject_page':
     p.subject_selector()
 elif st.session_state.page=='sub_entry':
     p.subject_entry()
-
 
