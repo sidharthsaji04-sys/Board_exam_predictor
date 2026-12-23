@@ -4,7 +4,11 @@ import pandas as pd
 from chapters import CHAPTERS as ch
 from datetime import date
 
-sql.init_db()  
+@st.cache_resource
+def setup_db():
+    sql.init_db()
+
+setup_db() 
 
 SUBJECTS = ['physics', 'chemistry', 'maths', 'biology', 'english']
 
@@ -162,15 +166,16 @@ class Predictor:
 
         # 5. save button
         if st.button('Save and get progress'):
-            for i, row in edited.iterrows():
+            with st.spinner('Calculating your expected score...'):
+             for i, row in edited.iterrows():
                 ncert = int(row['NCERT']) if has_ncert else 0
                 sql.save_progress(uid, subject, row['Chapter'],
                                   int(row['Theory']), int(row['PYQ']), ncert)
 
             # read old history BEFORE saving today's prediction
-            today = date.today().isoformat()
-            earlier = []
-            for h in sql.get_history(uid, subject):
+             today = date.today().isoformat()
+             earlier = []
+             for h in sql.get_history(uid, subject):
                 if h['day']:
                     earlier.append(h)
 

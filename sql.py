@@ -3,12 +3,14 @@ import streamlit as st
 from contextlib import contextmanager
 from datetime import date
 from urllib.parse import urlparse, unquote
+import threading
 
+_lock = threading.Lock()
 
-@contextmanager
-def get_conn():
+@st.cache_resource
+def _connect():
     u = urlparse(st.secrets["DB_URL"])
-    conn = pg8000.dbapi.connect(
+    return pg8000.dbapi.connect(
         user=unquote(u.username),
         password=unquote(u.password),
         host=u.hostname,
@@ -16,14 +18,22 @@ def get_conn():
         database=u.path.lstrip("/"),
         ssl_context=True,
     )
-    try:
-        yield conn
-        conn.commit()          # save changes if no error happened
-    except Exception:
-        conn.rollback()        # undo everything if something failed
-        raise
-    finally:
-        conn.close()
+
+@contextmanager
+def get_conn():
+    with _lock:                          # one user at a time on this connection
+        conn = _connect()
+        try:
+            conn.cursor().execute("SELECT 1")     # still alive?
+        except Exception:
+            _connect.clear()                      # dead, so reconnect
+            conn = _connect()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def rows_to_dicts(cur):
@@ -133,9 +143,8 @@ def save_prediction(user_id, subject, predicted_marks, out_of):
         cur.execute("""INSERT INTO prediction_history VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT(user_id, subject, day)
             DO UPDATE SET predicted_marks = excluded.predicted_marks, out_of = excluded.out_of""",
-            (user_id, subject, date.today().isoformat(), predicted_marks, out_of))
-
-
+            (user_id, subject, date.today().isoformat(), predicted_marks, int(round(out_of))))
+        
 def get_history(user_id, subject):
     with get_conn() as conn:
         cur = conn.cursor()
