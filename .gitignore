@@ -1,0 +1,10 @@
+.streamlit/secrets.toml
+secrets.toml
+user.db
+x.py
+test_conn.py
+__pycache__/
+.vscode/
+.venv/
+venv/
+.env
